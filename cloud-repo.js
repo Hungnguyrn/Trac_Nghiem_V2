@@ -10,7 +10,7 @@
 
   const STORAGE_KEY = 'kma_cloud_v1';
   const EXPECTED_SCHEMA_VERSION = 1;
-  const UPLOAD_TIMEOUT_MS = 30_000; // KHÔNG đặt 10s vì GAS có cold start
+  const UPLOAD_TIMEOUT_MS = 150_000; // KHÔNG đặt 10s vì GAS có cold start
   const TIMEOUT_LOCK_SEC = 10;
   const DOWNLOAD_TIMEOUT_MS = 25_000;
   const CATALOG_TIMEOUT_MS = 18_000;
@@ -631,16 +631,15 @@
 
     try {
       const res = await fetchWithTimeout(
-        apiBase() + '/upload',
+        apiBase() + '/upload?' + new URLSearchParams({
+          folderSlug: state.uploadFolderSlug,
+          fileName: state.uploadFile.fileName,
+          note: noteClean
+        }),
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            folderSlug: state.uploadFolderSlug,
-            fileName: state.uploadFile.fileName,
-            content: state.uploadFile.content,
-            note: noteClean
-          })
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: state.uploadFile.content
         },
         UPLOAD_TIMEOUT_MS
       );
@@ -683,7 +682,7 @@
         setCooldownSec(TIMEOUT_LOCK_SEC);
         state.uploadStatus = 'cooldown';
         state.uploadMessage =
-          'Đã quá 30 giây nhưng chưa nhận được phản hồi xác nhận từ máy chủ. File có thể vẫn đang được xử lý — nút gửi đã tạm khóa 10 giây để tránh gửi trùng.';
+          'Đã quá 150 giây nhưng chưa nhận được phản hồi xác nhận từ máy chủ. File có thể vẫn đang được xử lý — nút gửi đã tạm khóa 10 giây để tránh gửi trùng.';
         state.uploadMessageType = 'warn';
       } else {
         state.uploadStatus = 'error';
