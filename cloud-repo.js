@@ -8,9 +8,11 @@
   /* ===== CẤU HÌNH DUY NHẤT ===== */
   const CLOUD_API_BASE = 'https://kma-cloud-worker.nguyenhung710k.workers.dev';
 
+  const TURNSTILE_SITE_KEY = '0x4AAAAAAHNhsnJaY1zCHBbv';
+
   const STORAGE_KEY = 'kma_cloud_v1';
   const EXPECTED_SCHEMA_VERSION = 1;
-  const UPLOAD_TIMEOUT_MS = 150_000; // KHÔNG đặt 10s vì GAS có cold start
+  const UPLOAD_TIMEOUT_MS = 300_000; // KHÔNG đặt 10s vì GAS có cold start
   const TIMEOUT_LOCK_SEC = 10;
   const DOWNLOAD_TIMEOUT_MS = 25_000;
   const CATALOG_TIMEOUT_MS = 18_000;
@@ -624,6 +626,8 @@
       return;
     }
 
+    if (!tsToken) return;
+    const token = tsToken; // lấy trước khi modal vẽ lại
     state.uploadStatus = 'uploading';
     state.uploadMessage = '';
     state.uploadMessageType = '';
@@ -634,7 +638,8 @@
         apiBase() + '/upload?' + new URLSearchParams({
           folderSlug: state.uploadFolderSlug,
           fileName: state.uploadFile.fileName,
-          note: noteClean
+          note: noteClean,
+          token: token
         }),
         {
           method: 'POST',
@@ -682,7 +687,7 @@
         setCooldownSec(TIMEOUT_LOCK_SEC);
         state.uploadStatus = 'cooldown';
         state.uploadMessage =
-          'Đã quá 150 giây nhưng chưa nhận được phản hồi xác nhận từ máy chủ. File có thể vẫn đang được xử lý — nút gửi đã tạm khóa 10 giây để tránh gửi trùng.';
+          'Đã quá 5 phút nhưng chưa nhận được phản hồi xác nhận từ máy chủ. File có thể vẫn đang được xử lý — nút gửi đã tạm khóa 10 giây để tránh gửi trùng.';
         state.uploadMessageType = 'warn';
       } else {
         state.uploadStatus = 'error';
@@ -691,6 +696,39 @@
       }
       renderModal();
     }
+  }
+
+  /* ===== TURNSTILE ===== */
+  let tsToken = '';
+  let tsWidget = null;
+
+  function loadTurnstile() {
+    if (document.getElementById('cfTurnstileJs')) return;
+    const s = document.createElement('script');
+    s.id = 'cfTurnstileJs';
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    s.onload = function () { mountTurnstile(); };
+    s.onerror = function () { s.remove(); };
+    document.head.appendChild(s);
+  }
+
+  // Modal được vẽ lại bằng innerHTML nên phải gỡ widget cũ và tạo lại
+  function mountTurnstile() {
+    if (tsWidget !== null && window.turnstile) window.turnstile.remove(tsWidget);
+    tsWidget = null;
+    tsToken = '';
+    const box = document.getElementById('cloudTurnstile');
+    if (!box) return;
+    if (!window.turnstile) { loadTurnstile(); return; }
+    const set = function (t) { tsToken = t || ''; updateUploadControls(); };
+    tsWidget = window.turnstile.render(box, {
+      sitekey: TURNSTILE_SITE_KEY,
+      theme: 'auto',
+      callback: set,
+      'expired-callback': function () { set(''); },
+      'error-callback': function () { set(''); }
+    });
+    updateUploadControls();
   }
 
   /* ===== RENDERING ===== */
@@ -939,10 +977,12 @@
     '</div>';
 
     const rem = getCooldownRemainingSec();
-    const disabled = state.uploadStatus === 'uploading' || state.uploadStatus === 'validating' || rem > 0 || !state.uploadFile || !state.uploadFile.valid || noteLen > limits.maxNoteLen;
+    const disabled = state.uploadStatus === 'uploading' || state.uploadStatus === 'validating' || rem > 0 || !tsToken || !state.uploadFile || !state.uploadFile.valid || noteLen > limits.maxNoteLen;
     const btnText = state.uploadStatus === 'uploading'
       ? 'Đang gửi lên máy chủ…'
       : (rem > 0 ? 'Vui lòng chờ (' + rem + 's)' : 'Gửi đóng góp');
+
+    html += '<div id="cloudTurnstile" style="margin:8px 0;min-height:65px"></div>';
 
     html += '<div class="cloud-confirm-actions">' +
       '<button type="button" class="btn primary" id="cloudUploadSubmit"' + (disabled ? ' disabled' : '') + '>' + esc(btnText) + '</button>' +
@@ -957,7 +997,7 @@
     const limits = publicUploadLimits();
     const rem = getCooldownRemainingSec();
     const noteLen = state.uploadNote.length;
-    const disabled = state.uploadStatus === 'uploading' || state.uploadStatus === 'validating' || rem > 0 || !state.uploadFile || !state.uploadFile.valid || noteLen > limits.maxNoteLen;
+    const disabled = state.uploadStatus === 'uploading' || state.uploadStatus === 'validating' || rem > 0 || !tsToken || !state.uploadFile || !state.uploadFile.valid || noteLen > limits.maxNoteLen;
     btn.disabled = disabled;
     btn.textContent = state.uploadStatus === 'uploading'
       ? 'Đang gửi lên máy chủ…'
@@ -1085,6 +1125,7 @@
 
     const submitBtn = root.querySelector('#cloudUploadSubmit');
     if (submitBtn) submitBtn.onclick = submitUpload;
+    mountTurnstile();
   }
 
   window.KMACloud = {
